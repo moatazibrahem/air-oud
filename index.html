@@ -1,0 +1,1001 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0e0906">
+<meta name="description" content="عود هوائي: حرّك إيدك قدام الكاميرا واسمع نغمات عود.">
+<title>عود هوائي</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230e0906'/%3E%3Ccircle cx='32' cy='32' r='15' fill='none' stroke='%23d9a45b' stroke-width='4'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%23d9a45b'/%3E%3C/svg%3E">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400..700&display=swap');
+:root{
+  --gold:#d9a45b;
+  --gold-2:#f2cf95;
+  --ink:#f7eddd;
+  --muted:#c0ab90;
+  --bg:#0e0906;
+  --panel:rgba(26,17,10,.82);
+  --line:rgba(217,164,91,.28);
+  --shadow:0 10px 30px rgba(0,0,0,.45);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);
+  font-family:'Noto Naskh Arabic','Naskh',system-ui,-apple-system,sans-serif;
+  -webkit-font-smoothing:antialiased;overscroll-behavior:none;}
+button{font-family:inherit;color:inherit}
+#stage{position:fixed;inset:0;overflow:hidden;background:#0a0704}
+#cam,#testvid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000;
+  transform:scaleX(-1);transition:opacity .35s ease}
+#testvid{display:none}
+#fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#vignette{position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(120% 80% at 50% 45%,rgba(0,0,0,0) 40%,rgba(0,0,0,.55) 100%)}
+
+/* ---------- top bar ---------- */
+#topbar{position:fixed;top:0;right:0;left:0;display:flex;align-items:center;justify-content:space-between;
+  gap:10px;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;z-index:6;
+  background:linear-gradient(to bottom,rgba(8,5,3,.72),rgba(8,5,3,0));transition:opacity .25s}
+#brand{display:flex;align-items:center;gap:8px;font-size:19px;letter-spacing:.2px}
+#brand .dot{width:9px;height:9px;border-radius:50%;background:var(--gold);box-shadow:0 0 12px var(--gold)}
+#brand small{color:var(--muted);font-size:13px}
+.iconbtn{background:rgba(20,13,8,.6);border:1px solid var(--line);color:var(--gold-2);
+  border-radius:14px;padding:8px 12px;font-size:15px;min-height:40px;display:inline-flex;
+  align-items:center;gap:6px;backdrop-filter:blur(8px)}
+
+/* ---------- note rail ---------- */
+#railwrap{position:fixed;right:0;left:0;bottom:0;z-index:5;padding:0 10px calc(env(safe-area-inset-bottom) + 10px);
+  display:flex;flex-direction:column;gap:10px;pointer-events:none}
+#nowrow{display:flex;align-items:flex-end;justify-content:center;gap:14px;pointer-events:none}
+#now{font-size:clamp(44px,15vw,74px);line-height:.95;color:var(--gold-2);
+  text-shadow:0 0 26px rgba(217,164,91,.45),0 2px 10px rgba(0,0,0,.7);transition:transform .12s ease,opacity .12s}
+#now.bump{transform:scale(1.12)}
+#nowsub{font-size:15px;color:var(--muted);padding-bottom:10px;min-width:64px}
+#rail{display:flex;gap:6px;justify-content:center;pointer-events:auto}
+.chip{flex:1 1 0;max-width:64px;min-width:0;background:rgba(18,12,7,.62);border:1px solid rgba(217,164,91,.22);
+  border-radius:12px;padding:7px 2px 6px;text-align:center;font-size:13px;color:var(--muted);
+  transition:background .12s,border-color .12s,transform .12s,color .12s;backdrop-filter:blur(6px)}
+.chip.on{background:rgba(217,164,91,.22);border-color:var(--gold);color:#fff8ec;transform:translateY(-3px)}
+.chip.hit{background:rgba(242,207,149,.5);border-color:#fff0d4;color:#1b1109}
+
+/* ---------- control panel ---------- */
+#panel{pointer-events:auto;background:var(--panel);border:1px solid var(--line);border-radius:20px;
+  padding:12px 14px;box-shadow:var(--shadow);backdrop-filter:blur(14px);display:flex;flex-direction:column;gap:10px}
+.row{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.row .lbl{font-size:15px;color:var(--muted);white-space:nowrap}
+.seg{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.seg button{background:rgba(255,255,255,.05);border:1px solid rgba(217,164,91,.2);border-radius:12px;
+  padding:9px 12px;font-size:15px;color:var(--muted);min-height:42px;min-width:64px}
+.seg button.on{background:rgba(217,164,91,.9);border-color:var(--gold-2);color:#1a1109;font-weight:700}
+input[type=range]{-webkit-appearance:none;appearance:none;width:56%;height:6px;border-radius:6px;
+  background:linear-gradient(to left,var(--gold),rgba(217,164,91,.25));outline:none}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:50%;
+  background:var(--gold-2);border:2px solid #6b4a22;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+.switch{width:58px;height:32px;border-radius:20px;background:rgba(255,255,255,.12);position:relative;
+  border:1px solid rgba(217,164,91,.25);transition:background .18s}
+.switch i{position:absolute;top:3px;right:3px;width:24px;height:24px;border-radius:50%;background:#e8dcc8;
+  transition:transform .18s}
+.switch.on{background:rgba(217,164,91,.85)}
+.switch.on i{transform:translateX(-26px);background:#1a1109}
+#camBtn{flex:1;background:linear-gradient(180deg,rgba(217,164,91,.95),rgba(190,137,66,.95));
+  color:#1a1109;border:none;border-radius:14px;padding:13px 10px;font-size:17px;font-weight:700;min-height:52px}
+#camBtn.off{background:rgba(255,255,255,.1);color:var(--ink);border:1px solid var(--line)}
+
+/* ---------- splash ---------- */
+#splash{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:18px;padding:26px;text-align:center;
+  background:radial-gradient(90% 70% at 50% 20%,#241609 0%,#0c0805 70%);transition:opacity .4s ease}
+#splash.hide{opacity:0;pointer-events:none}
+#splash h1{font-size:clamp(34px,11vw,52px);margin:0;color:var(--gold-2);letter-spacing:.5px}
+#splash p{margin:0;color:var(--muted);font-size:16px;max-width:340px;line-height:1.6}
+#startBtn{margin-top:6px;background:linear-gradient(180deg,var(--gold-2),#c48f47);color:#1a1109;
+  border:none;border-radius:18px;padding:18px 34px;font-size:21px;font-weight:700;min-height:62px;
+  box-shadow:0 12px 30px rgba(217,164,91,.28)}
+#startBtn:disabled{opacity:.55}
+.tips{display:flex;flex-direction:column;gap:7px;font-size:14px;color:#a8947b;margin-top:4px}
+.tips span::before{content:'•';color:var(--gold);margin-inline-end:7px}
+
+/* ---------- hud ---------- */
+#hud{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:15;text-align:center;
+  background:rgba(12,8,4,.86);border:1px solid var(--line);border-radius:18px;padding:20px 22px;
+  font-size:16px;line-height:1.7;max-width:86vw;display:none;box-shadow:var(--shadow)}
+#hud.show{display:block}
+#hud b{color:var(--gold-2)}
+#bar{height:6px;border-radius:6px;background:rgba(255,255,255,.1);margin-top:12px;overflow:hidden;display:none}
+#bar.show{display:block}
+#bar i{display:block;height:100%;width:0%;background:linear-gradient(to left,var(--gold-2),var(--gold));
+  transition:width .2s}
+#hint{position:fixed;top:calc(env(safe-area-inset-top) + 58px);left:50%;transform:translateX(-50%);
+  z-index:6;background:rgba(12,8,4,.72);border:1px solid var(--line);border-radius:14px;
+  padding:8px 14px;font-size:14px;color:var(--gold-2);opacity:0;transition:opacity .3s;pointer-events:none}
+#hint.show{opacity:1}
+#dbg{position:fixed;top:calc(env(safe-area-inset-top) + 8px);left:10px;z-index:7;font:11px/1.4 ui-monospace,monospace;
+  color:#9fe0a0;background:rgba(0,0,0,.55);padding:5px 8px;border-radius:8px;display:none;white-space:pre;direction:ltr}
+body.test #dbg{display:block}
+
+/* ---------- live mode ---------- */
+body.live #topbar,body.live #panel{display:none}
+body.live #railwrap{bottom:0;padding-bottom:calc(env(safe-area-inset-bottom) + 6px)}
+body.live #now{font-size:clamp(34px,11vw,58px)}
+#exitLive{display:none;position:fixed;top:calc(env(safe-area-inset-top) + 10px);left:12px;z-index:9}
+body.live #exitLive{display:inline-flex}
+@media (max-height:620px){
+  #panel{padding:9px 11px;gap:7px}
+  #now{font-size:40px}
+  .chip{font-size:12px;padding:5px 1px}
+}
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <video id="cam" playsinline muted autoplay></video>
+  <video id="testvid" playsinline muted loop></video>
+  <canvas id="fx"></canvas>
+  <div id="vignette"></div>
+</div>
+
+<header id="topbar">
+  <div id="brand"><span class="dot"></span> عود هوائي <small>بالكاميرا</small></div>
+  <button class="iconbtn" id="liveBtn" type="button">وضع اللايف</button>
+</header>
+
+<button class="iconbtn" id="exitLive" type="button">خروج</button>
+
+<div id="hint">قرّب إيدك من الكاميرا</div>
+
+<div id="railwrap">
+  <div id="nowrow"><div id="nowsub"></div><div id="now">—</div></div>
+  <div id="rail"></div>
+  <div id="panel">
+    <div class="row">
+      <button id="camBtn" type="button">إيقاف الكاميرا</button>
+      <div class="switch" id="liveSwitch" role="switch" aria-label="وضع اللايف"><i></i></div>
+    </div>
+    <div class="row"><span class="lbl">المقام</span><div class="seg" id="maqamSeg"></div></div>
+    <div class="row"><span class="lbl">طريقة العزف</span><div class="seg" id="gestSeg"></div></div>
+    <div class="row"><span class="lbl">الصوت</span><input id="vol" type="range" min="0" max="100" value="78" aria-label="مستوى الصوت"></div>
+  </div>
+</div>
+
+<div id="hud"><div id="hudtext"></div><div id="bar"><i></i></div></div>
+<div id="dbg"></div>
+
+<div id="splash">
+  <h1>عود هوائي</h1>
+  <p>حرّك إيدك في الهوا… والكاميرا تعزف لك عود.</p>
+  <div class="tips">
+    <span>يمين وشمال تختار النغمة</span>
+    <span>اقرص بإصبعك — أو حرّك إيدك لتحت بسرعة — تطلع النغمة</span>
+    <span>وضع اللايف يخفي كل حاجة غير الكاميرا والنغمات</span>
+  </div>
+  <button id="startBtn" type="button">شغّل الكاميرا</button>
+</div>
+
+<script type="module">
+/* =========================================================================
+   عود هوائي — Air Oud
+   Single page, no build step. MediaPipe HandLandmarker (vendored) +
+   Karplus-Strong oud voice in Web Audio.
+   ========================================================================= */
+
+const $ = (s) => document.querySelector(s);
+const params = new URLSearchParams(location.search);
+const TEST = params.has('test');
+const TEST_SRC = params.get('test') || './hands.mp4';
+
+const stageEl = $('#stage');
+const camEl = $('#cam');
+const testEl = $('#testvid');
+const fxEl = $('#fx');
+const ctx2d = fxEl.getContext('2d');
+
+/* ------------------------------ maqamat ---------------------------------- */
+const TONIC_D4 = 293.665;
+
+const MAQAMAT = {
+  hijaz: {
+    label: 'حجاز',
+    cents: [0, 100, 400, 500, 700, 800, 1000, 1200, 1300, 1600],
+    names: ['ري', 'مي♭', 'فا♯', 'صول', 'لا', 'سي♭', 'دو', 'ري', 'مي♭', 'فا♯'],
+  },
+  rast: {
+    label: 'راست',
+    cents: [0, 200, 350, 500, 700, 900, 1050, 1200, 1400, 1550],
+    names: ['ري', 'مي', 'فا', 'صول', 'لا', 'سي', 'دو', 'ري', 'مي', 'فا'],
+  },
+  bayati: {
+    label: 'بياتي',
+    cents: [0, 150, 300, 500, 700, 800, 1000, 1200, 1350, 1500],
+    names: ['ري', 'مي', 'فا', 'صول', 'لا', 'سي', 'دو', 'ري', 'مي', 'فا'],
+  },
+};
+
+const GESTURES = [
+  { id: 'all', label: 'الكل' },
+  { id: 'pinch', label: 'قرص' },
+  { id: 'flick', label: 'نكزة لتحت' },
+  { id: 'strum', label: 'مرور سريع' },
+];
+
+const settings = {
+  maqam: 'hijaz',
+  gesture: 'all',
+  volume: 0.78,
+  live: false,
+};
+try {
+  const saved = JSON.parse(localStorage.getItem('airoud.settings') || '{}');
+  Object.assign(settings, saved);
+} catch (e) { /* ignore */ }
+if (settings.gesture === 'both') settings.gesture = 'all';   // older saved value
+const saveSettings = () => {
+  try { localStorage.setItem('airoud.settings', JSON.stringify(settings)); } catch (e) {}
+};
+
+/* ------------------------------ audio ------------------------------------ */
+let actx = null;
+let master = null;
+let noteBus = null;
+let convolver = null;
+let wetGain = null;
+let dryGain = null;
+
+function buildAudio() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  actx = new AC({ latencyHint: 'interactive' });
+
+  master = actx.createGain();
+  master.gain.value = volCurve(settings.volume);
+
+  const comp = actx.createDynamicsCompressor();
+  comp.threshold.value = -14;
+  comp.knee.value = 22;
+  comp.ratio.value = 3.5;
+  comp.attack.value = 0.004;
+  comp.release.value = 0.25;
+
+  // oud body: a little low-mid warmth, tame the top
+  const body = actx.createBiquadFilter();
+  body.type = 'peaking';
+  body.frequency.value = 190;
+  body.Q.value = 1.0;
+  body.gain.value = 4.5;
+
+  const air = actx.createBiquadFilter();
+  air.type = 'peaking';
+  air.frequency.value = 900;
+  air.Q.value = 0.9;
+  air.gain.value = -2.5;
+
+  const lp = actx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 7200;
+  lp.Q.value = 0.4;
+
+  noteBus = actx.createGain();
+  noteBus.gain.value = 1;
+
+  dryGain = actx.createGain();
+  dryGain.gain.value = 0.92;
+
+  wetGain = actx.createGain();
+  wetGain.gain.value = 0.24;
+
+  convolver = actx.createConvolver();
+  convolver.buffer = makeIR(1.9, 2.8);
+
+  noteBus.connect(body);
+  body.connect(air);
+  air.connect(lp);
+  lp.connect(dryGain);
+  dryGain.connect(master);
+  lp.connect(wetGain);
+  wetGain.connect(convolver);
+  convolver.connect(master);
+  master.connect(comp);
+  comp.connect(actx.destination);
+}
+
+function volCurve(v) {
+  return Math.pow(Math.max(0, Math.min(1, v)), 1.6) * 0.95;
+}
+
+function makeIR(seconds, decay) {
+  const sr = actx.sampleRate;
+  const n = Math.floor(sr * seconds);
+  const buf = actx.createBuffer(2, n, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    let lp = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / n;
+      const nz = Math.random() * 2 - 1;
+      lp = lp * 0.72 + nz * 0.28;              // darken the tail
+      d[i] = lp * Math.pow(1 - t, decay);
+    }
+    // a couple of early reflections for a small-room feel
+    const refl = [[0.011, 0.5], [0.023, 0.32], [0.037, 0.22], [0.052, 0.14]];
+    for (const [tsec, amp] of refl) {
+      const idx = Math.floor(tsec * sr) + (ch ? 37 : 0);
+      if (idx < n) d[idx] += amp;
+    }
+  }
+  return buf;
+}
+
+/* Karplus-Strong plucked string, doubled like an oud course. */
+const noteCache = new Map();
+
+function renderOudNote(freq) {
+  const sr = actx.sampleRate;
+  const dur = 2.9;
+  const len = Math.floor(sr * dur);
+  const buf = actx.createBuffer(1, len, sr);
+  const out = buf.getChannelData(0);
+  const T60 = 2.7;
+
+  for (let s = 0; s < 2; s++) {
+    const f = freq * (s ? 1.0035 : 1);
+    const N = Math.max(3, Math.round(sr / f - 0.5));   // -0.5: the loop filter's half-sample delay
+    const ring = new Float32Array(N);
+
+    // excitation: soft-filtered noise (a risha, not a piano hammer)
+    let lp = 0;
+    for (let i = 0; i < N; i++) {
+      const nz = Math.random() * 2 - 1;
+      lp = lp * 0.66 + nz * 0.34;
+      ring[i] = lp;
+    }
+
+    const perPeriod = Math.pow(10, -3 / (T60 * f)); // amplitude ratio per period
+    const g = Math.pow(perPeriod, 1 / N);
+    const amp = s ? 0.45 : 0.58;
+    let idx = 0;
+
+    for (let i = 0; i < len; i++) {
+      const cur = ring[idx];
+      const nxt = ring[(idx + 1) % N];
+      ring[idx] = g * 0.5 * (cur + nxt);   // loop lowpass + decay
+      out[i] += cur * amp;
+      idx = (idx + 1) % N;
+    }
+  }
+
+  // pick transient
+  const atk = Math.floor(sr * 0.006);
+  for (let i = 0; i < atk; i++) {
+    out[i] += (Math.random() * 2 - 1) * 0.22 * (1 - i / atk);
+  }
+
+  // envelope: tiny fade-in, gentle tail fade
+  const fin = Math.floor(sr * 0.003);
+  for (let i = 0; i < fin; i++) out[i] *= i / fin;
+  const fout = Math.floor(sr * 0.25);
+  for (let i = 0; i < fout; i++) out[len - 1 - i] *= i / fout;
+
+  // normalise
+  let peak = 0;
+  for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(out[i]));
+  const k = 0.82 / (peak || 1);
+  for (let i = 0; i < len; i++) out[i] *= k;
+
+  return buf;
+}
+
+function noteBuffer(freq) {
+  const key = freq.toFixed(2);
+  let b = noteCache.get(key);
+  if (!b) {
+    b = renderOudNote(freq);
+    if (noteCache.size > 36) noteCache.clear();
+    noteCache.set(key, b);
+  }
+  return b;
+}
+
+let notesPlayed = 0;
+let lastNoteName = '';
+let userGestured = false;
+
+function pluck(degree, velocity = 1) {
+  if (!actx) return;
+  if (actx.state === 'suspended') actx.resume();
+  const m = MAQAMAT[settings.maqam];
+  const freq = TONIC_D4 * Math.pow(2, m.cents[degree] / 1200);
+
+  const src = actx.createBufferSource();
+  src.buffer = noteBuffer(freq);
+  src.playbackRate.value = 1 + (Math.random() - 0.5) * 0.004;
+
+  const g = actx.createGain();
+  g.gain.value = 0.75 + 0.25 * Math.min(1, velocity);
+
+  const pan = actx.createStereoPanner();
+  pan.pan.value = ((degree / (m.cents.length - 1)) * 2 - 1) * 0.35;
+
+  src.connect(g).connect(pan).connect(noteBus);
+  src.start();
+
+  notesPlayed++;
+  lastNoteName = m.names[degree];
+  if (userGestured && navigator.vibrate) { try { navigator.vibrate(12); } catch (e) {} }
+}
+
+/* ------------------------------ hand tracking ---------------------------- */
+let handLandmarker = null;
+let modelReady = false;
+let modelError = '';
+let videoEl = null;
+let running = false;
+let rafId = 0;
+let lastVideoTime = -1;
+let lastDetectAt = 0;
+let lastHandCount = 0;
+let lastHandAt = 0;
+let stream = null;
+let primaryNote = -1;
+let wakeLock = null;
+const metrics = { pinchMin: 1, pinchLast: 1, vyMax: 0, handsSeen: 0 };
+
+const HAND_CONNECTIONS = [
+  [0, 1], [1, 2], [2, 3], [3, 4],
+  [0, 5], [5, 6], [6, 7], [7, 8],
+  [5, 9], [9, 10], [10, 11], [11, 12],
+  [9, 13], [13, 14], [14, 15], [15, 16],
+  [13, 17], [17, 18], [18, 19], [19, 20],
+  [0, 17],
+];
+
+const handState = new Map(); // key -> { note, pinchClosed, lastPluck, prevY, prevT, x }
+
+function dist(a, b) {
+  const dx = a.x - b.x, dy = a.y - b.y, dz = (a.z || 0) - (b.z || 0);
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+async function loadModel() {
+  const hud = $('#hud');
+  const hudText = $('#hudtext');
+  const bar = $('#bar');
+  const barFill = bar.querySelector('i');
+  hud.classList.add('show');
+  bar.classList.add('show');
+  hudText.innerHTML = '<b>بنجهّز العود…</b><br>تحميل موديل تتبع الإيد';
+
+  try {
+    // fetch the model with progress so the first load isn't a blank wait
+    let resp = await fetch('./hand_landmarker.task');
+    if (!resp.ok) resp = await fetch('https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task');
+    if (!resp.ok) throw new Error('model ' + resp.status);
+    const total = Number(resp.headers.get('content-length') || 0);
+    const reader = resp.body.getReader();
+    const chunks = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      got += value.length;
+      if (total) barFill.style.width = Math.round((got / total) * 100) + '%';
+      hudText.innerHTML = '<b>بنجهّز العود…</b><br>تحميل الموديل ' +
+        (total ? Math.round((got / total) * 100) + '%' : Math.round(got / 1048576) + ' م.ب');
+    }
+    barFill.style.width = '100%';
+    const blob = new Blob(chunks, { type: 'application/octet-stream' });
+    const modelUrl = URL.createObjectURL(blob);
+
+    hudText.innerHTML = '<b>بنجهّز العود…</b><br>تشغيل محرك التتبع';
+    const { FilesetResolver, HandLandmarker } = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.mjs');
+    const fileset = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm');
+
+    const opts = (delegate) => ({
+      baseOptions: { modelAssetPath: modelUrl, delegate },
+      runningMode: 'VIDEO',
+      numHands: 2,
+      minHandDetectionConfidence: 0.45,
+      minHandPresenceConfidence: 0.45,
+      minTrackingConfidence: 0.45,
+    });
+
+    try {
+      handLandmarker = await HandLandmarker.createFromOptions(fileset, opts('GPU'));
+    } catch (e) {
+      handLandmarker = await HandLandmarker.createFromOptions(fileset, opts('CPU'));
+    }
+
+    modelReady = true;
+    console.log('[airoud] model ready');
+    hud.classList.remove('show');
+    bar.classList.remove('show');
+  } catch (e) {
+    modelError = String(e && e.message ? e.message : e);
+    console.error('[airoud] model failed', e);
+    hudText.innerHTML = '<b>الموديل مشتغلش</b><br>جرّب تعمل تحديث للصفحة. لو المشكلة فضلت، الإنترنت كان ضعيف وقت التحميل.';
+    bar.classList.remove('show');
+  }
+}
+
+function sizeCanvas() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = Math.round(stageEl.clientWidth * dpr);
+  const h = Math.round(stageEl.clientHeight * dpr);
+  if (fxEl.width !== w || fxEl.height !== h) {
+    fxEl.width = w; fxEl.height = h;
+  }
+  ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function frameMap() {
+  const rect = { w: stageEl.clientWidth, h: stageEl.clientHeight };
+  const vw = videoEl.videoWidth || 1280;
+  const vh = videoEl.videoHeight || 720;
+  const scale = Math.max(rect.w / vw, rect.h / vh);
+  const dw = vw * scale, dh = vh * scale;
+  const ox = (rect.w - dw) / 2, oy = (rect.h - dh) / 2;
+  // video is displayed mirrored, so screen x = ox + (1 - nx) * dw
+  return {
+    x: (nx) => ox + (1 - nx) * dw,
+    y: (ny) => oy + ny * dh,
+  };
+}
+
+const NOTE_LO = 0.10;
+const NOTE_HI = 0.90;
+
+function noteFromX(sx) {
+  const m = MAQAMAT[settings.maqam];
+  const n = m.cents.length;
+  const t = Math.max(0, Math.min(1, (sx - NOTE_LO) / (NOTE_HI - NOTE_LO)));
+  return Math.round(t * (n - 1));
+}
+
+function renderHands(res, now) {
+  sizeCanvas();
+  const W = stageEl.clientWidth, H = stageEl.clientHeight;
+  ctx2d.clearRect(0, 0, W, H);
+
+  const map = frameMap();
+  const lms = (res && res.landmarks) || [];
+  const handed = (res && res.handedness) || [];
+  lastHandCount = lms.length;
+  if (lms.length) lastHandAt = now;
+
+  // translucent column showing which slice of the screen picks which note
+  const m = MAQAMAT[settings.maqam];
+  const n = m.cents.length;
+  if (primaryNote >= 0) {
+    const step = (NOTE_HI - NOTE_LO) / (n - 1);
+    const cx = (NOTE_LO + step * primaryNote) * W;
+    const half = (step * W) / 2;
+    const grad = ctx2d.createLinearGradient(cx - half, 0, cx + half, 0);
+    grad.addColorStop(0, 'rgba(217,164,91,0)');
+    grad.addColorStop(0.5, 'rgba(217,164,91,0.10)');
+    grad.addColorStop(1, 'rgba(217,164,91,0)');
+    ctx2d.fillStyle = grad;
+    ctx2d.fillRect(cx - half, 0, half * 2, H);
+  }
+
+  for (let i = 0; i < lms.length; i++) {
+    const lm = lms[i];
+    const key = (handed[i] && handed[i][0] && handed[i][0].categoryName) || ('h' + i);
+    let st = handState.get(key);
+    if (!st) { st = { note: -1, pinchClosed: false, lastPluck: 0, yBuf: [], xBuf: [], prevPinch: 1, prevPinchT: 0, x: 0.5 }; handState.set(key, st); }
+
+    const palm = Math.max(0.02, dist(lm[0], lm[9]));
+    const pinch = dist(lm[4], lm[8]) / palm;
+    metrics.pinchLast = pinch;
+    metrics.pinchMin = Math.min(metrics.pinchMin, pinch);
+
+    // note from the index fingertip's horizontal position (screen space, mirrored)
+    const sx = 1 - lm[8].x;
+    st.x = st.x * 0.6 + sx * 0.4;
+    const raw = noteFromX(st.x);
+    // horizontal speed, for the strum gesture
+    st.xBuf.push({ t: now, x: sx });
+    while (st.xBuf.length > 2 && now - st.xBuf[0].t > 150) st.xBuf.shift();
+    const xf = st.xBuf[0], xl = st.xBuf[st.xBuf.length - 1];
+    const xdt = (xl.t - xf.t) / 1000;
+    const vx = xdt > 0.04 ? Math.abs(xl.x - xf.x) / xdt : 0;
+    // hysteresis: hold the current note until the hand is clearly nearer the next one
+    if (st.note < 0) {
+      st.note = raw;
+    } else if (Math.abs(raw - st.note) > 0.58) {
+      st.note = raw;
+      if ((settings.gesture === 'strum' || settings.gesture === 'all') && vx > 1.0 && now - st.lastPluck > 110) {
+        fire(st, key, now, 'strum');
+      }
+    }
+    if (i === 0) primaryNote = st.note;
+
+    // ---- gesture: pinch (thumb tip to index tip) --------------------------
+    if (settings.gesture === 'pinch' || settings.gesture === 'all') {
+      const closing = st.prevPinchT ? (st.prevPinch - pinch) / Math.max(0.016, (now - st.prevPinchT) / 1000) : 0;
+      if (!st.pinchClosed && now - st.lastPluck > 130 &&
+          (pinch < 0.45 || (pinch < 0.8 && closing > 2.2))) {
+        fire(st, key, now, 'pinch');
+        st.pinchClosed = true;
+      }
+      if (pinch > 0.6) st.pinchClosed = false;
+      st.prevPinch = pinch;
+      st.prevPinchT = now;
+    }
+
+    // ---- gesture: fast downward flick of the wrist ------------------------
+    if (settings.gesture === 'flick' || settings.gesture === 'all') {
+      st.yBuf.push({ t: now, y: lm[0].y });
+      while (st.yBuf.length > 2 && now - st.yBuf[0].t > 180) st.yBuf.shift();
+      const first = st.yBuf[0], last = st.yBuf[st.yBuf.length - 1];
+      const dt = (last.t - first.t) / 1000;
+      if (dt > 0.04) {
+        const vy = (last.y - first.y) / dt;    // + = downward
+        metrics.vyMax = Math.max(metrics.vyMax, vy);
+        if (vy > 1.2 && (last.y - first.y) > 0.045 && !st.pinchClosed && now - st.lastPluck > 230) {
+          fire(st, key, now, 'flick');
+          st.yBuf.length = 0;
+        }
+      }
+    }
+
+    drawHand(lm, map, i === 0, now, st);
+  }
+
+  if (!lms.length && running) {
+    const quiet = now - lastHandAt;
+    if (quiet > 400) primaryNote = -1;
+    $('#hint').classList.toggle('show', quiet > 3500);
+  } else {
+    $('#hint').classList.remove('show');
+  }
+
+  updateRail();
+  const dbg = $('#dbg');
+  if (TEST) {
+    dbg.textContent =
+      'hands:' + lms.length + '  notes:' + notesPlayed + '\n' +
+      'note:' + (primaryNote >= 0 ? m.names[primaryNote] : '-') + '  audio:' + (actx ? actx.state : 'off') + '\n' +
+      'model:' + (modelReady ? 'ok' : (modelError ? 'ERR' : 'loading'));
+  }
+}
+
+function fire(st, key, now, kind) {
+  st.lastPluck = now;
+  pluck(st.note, kind === 'flick' ? 0.9 : 1);
+  hitChip(st.note);
+  const nowEl = $('#now');
+  nowEl.classList.add('bump');
+  setTimeout(() => nowEl.classList.remove('bump'), 110);
+}
+
+function drawHand(lm, map, primary, now, st) {
+  const gold = primary ? 'rgba(242,207,149,0.95)' : 'rgba(217,164,91,0.55)';
+  const glow = primary ? 'rgba(242,207,149,0.35)' : 'rgba(217,164,91,0.18)';
+
+  ctx2d.lineCap = 'round';
+  ctx2d.strokeStyle = glow;
+  ctx2d.lineWidth = 9;
+  for (const [a, b] of HAND_CONNECTIONS) {
+    ctx2d.beginPath();
+    ctx2d.moveTo(map.x(lm[a].x), map.y(lm[a].y));
+    ctx2d.lineTo(map.x(lm[b].x), map.y(lm[b].y));
+    ctx2d.stroke();
+  }
+  ctx2d.strokeStyle = gold;
+  ctx2d.lineWidth = 3;
+  for (const [a, b] of HAND_CONNECTIONS) {
+    ctx2d.beginPath();
+    ctx2d.moveTo(map.x(lm[a].x), map.y(lm[a].y));
+    ctx2d.lineTo(map.x(lm[b].x), map.y(lm[b].y));
+    ctx2d.stroke();
+  }
+
+  // joints
+  ctx2d.fillStyle = gold;
+  for (let i = 0; i < lm.length; i++) {
+    const r = i === 8 || i === 4 ? 6 : 3;
+    ctx2d.beginPath();
+    ctx2d.arc(map.x(lm[i].x), map.y(lm[i].y), r, 0, Math.PI * 2);
+    ctx2d.fill();
+  }
+
+  // pluck ripple
+  const since = now - st.lastPluck;
+  if (since < 420) {
+    const p = since / 420;
+    ctx2d.strokeStyle = 'rgba(242,207,149,' + (0.75 * (1 - p)).toFixed(3) + ')';
+    ctx2d.lineWidth = 2.5;
+    ctx2d.beginPath();
+    ctx2d.arc(map.x(lm[8].x), map.y(lm[8].y), 10 + p * 46, 0, Math.PI * 2);
+    ctx2d.stroke();
+  }
+}
+
+/* ------------------------------ ui --------------------------------------- */
+function buildRail() {
+  const rail = $('#rail');
+  rail.innerHTML = '';
+  const m = MAQAMAT[settings.maqam];
+  m.names.forEach((name, i) => {
+    const d = document.createElement('div');
+    d.className = 'chip';
+    d.dataset.i = String(i);
+    d.textContent = name;
+    d.onclick = () => { pluck(i); hitChip(i); };
+    rail.appendChild(d);
+  });
+  primaryNote = -1;
+  updateRail();
+}
+
+function updateRail() {
+  const m = MAQAMAT[settings.maqam];
+  const chips = $('#rail').children;
+  for (let i = 0; i < chips.length; i++) {
+    chips[i].classList.toggle('on', i === primaryNote);
+  }
+  const nowEl = $('#now');
+  const txt = primaryNote >= 0 ? m.names[primaryNote] : '—';
+  if (nowEl.textContent !== txt) nowEl.textContent = txt;
+  $('#nowsub').textContent = primaryNote >= 0 ? String(primaryNote + 1) + '/' + m.names.length : '';
+}
+
+function hitChip(i) {
+  const chip = $('#rail').children[i];
+  if (!chip) return;
+  chip.classList.add('hit');
+  setTimeout(() => chip.classList.remove('hit'), 160);
+}
+
+function buildSegs() {
+  const maqamSeg = $('#maqamSeg');
+  maqamSeg.innerHTML = '';
+  Object.entries(MAQAMAT).forEach(([id, m]) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = m.label;
+    b.dataset.id = id;
+    b.className = settings.maqam === id ? 'on' : '';
+    b.onclick = () => {
+      settings.maqam = id;
+      saveSettings();
+      buildSegs();
+      buildRail();
+    };
+    maqamSeg.appendChild(b);
+  });
+
+  const gestSeg = $('#gestSeg');
+  gestSeg.innerHTML = '';
+  GESTURES.forEach((g) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = g.label;
+    b.dataset.id = g.id;
+    b.className = settings.gesture === g.id ? 'on' : '';
+    b.onclick = () => {
+      settings.gesture = g.id;
+      saveSettings();
+      buildSegs();
+    };
+    gestSeg.appendChild(b);
+  });
+}
+
+function setLive(on) {
+  settings.live = on;
+  saveSettings();
+  document.body.classList.toggle('live', on);
+  $('#liveSwitch').classList.toggle('on', on);
+  if (on) requestWakeLock(); else releaseWakeLock();
+  sizeCanvas();
+}
+
+async function requestWakeLock() {
+  try {
+    if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen');
+  } catch (e) { /* not fatal */ }
+}
+function releaseWakeLock() {
+  try { if (wakeLock) { wakeLock.release(); wakeLock = null; } } catch (e) {}
+}
+
+/* ------------------------------ camera ----------------------------------- */
+function showHud(html, showBar) {
+  const hud = $('#hud');
+  $('#hudtext').innerHTML = html;
+  hud.classList.add('show');
+  $('#bar').classList.toggle('show', !!showBar);
+}
+function hideHud() {
+  $('#hud').classList.remove('show');
+  $('#bar').classList.remove('show');
+}
+
+async function startCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showHud('<b>المتصفح مش مدعّم</b><br>افتح الصفحة من كروم على الموبايل أو من متصفح حديث.');
+    return false;
+  }
+  if (!window.isSecureContext) {
+    showHud('<b>الكاميرا محتاجة https</b><br>افتح الرابط من GitHub Pages نفسه، مش نسخة محلية.');
+    return false;
+  }
+  showHud('<b>بنفتح الكاميرا…</b><br>وافق على السماح لما المتصفح يسألك');
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } },
+      audio: false,
+    });
+  } catch (e) {
+    const name = e && e.name ? e.name : '';
+    let msg = '<b>الكاميرا مقفولة</b><br>';
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      msg += 'لازم تسمح بالكاميرا: دوس على أيقونة القفل جنب العنوان في كروم → أذونات الموقع → الكاميرا → سماح، وبعدين اضغط «شغّل الكاميرا» تاني.';
+    } else if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+      msg += 'مفيش كاميرا متاحة على الجهاز ده.';
+    } else if (name === 'NotReadableError') {
+      msg += 'الكاميرا مشغولة في تطبيق تاني. اقفل التطبيقات التانية وجرّب تاني.';
+    } else {
+      msg += 'حصل خطأ: ' + (name || 'unknown') + '. جرّب تحديث الصفحة.';
+    }
+    showHud(msg);
+    console.error('[airoud] getUserMedia failed', e);
+    return false;
+  }
+
+  camEl.srcObject = stream;
+  try { await camEl.play(); } catch (e) {}
+  videoEl = camEl;
+  hideHud();
+  return true;
+}
+
+function stopCamera() {
+  if (stream) {
+    stream.getTracks().forEach((t) => t.stop());
+    stream = null;
+  }
+  camEl.srcObject = null;
+}
+
+/* ------------------------------ loop ------------------------------------- */
+function loop() {
+  rafId = requestAnimationFrame(loop);
+  const v = videoEl;
+  if (!v || v.readyState < 2) return;
+  const now = performance.now();
+  if (v.currentTime === lastVideoTime) return;
+  if (now - lastDetectAt < 32) return;      // ~30 fps cap, saves battery on phones
+  lastVideoTime = v.currentTime;
+  lastDetectAt = now;
+  if (!handLandmarker) return;
+
+  let res = null;
+  try {
+    res = handLandmarker.detectForVideo(v, now);
+  } catch (e) {
+    console.error('[airoud] detect failed', e);
+  }
+  renderHands(res, now);
+}
+
+async function boot() {
+  buildRail();
+  buildSegs();
+  $('#liveSwitch').classList.toggle('on', settings.live);
+  document.body.classList.toggle('live', settings.live);
+  $('#vol').value = String(Math.round(settings.volume * 100));
+  document.body.classList.toggle('test', TEST);
+
+  // warm the model up while he is still reading the first screen
+  loadModel();
+
+  if (TEST) {
+    testEl.src = TEST_SRC;
+    testEl.crossOrigin = 'anonymous';
+    testEl.style.display = 'block';
+    $('#splash').classList.add('hide');
+  }
+
+  const start = async () => {
+    userGestured = true;
+    $('#startBtn').disabled = true;
+    if (!actx) buildAudio();
+    if (actx.state === 'suspended') { try { await actx.resume(); } catch (e) {} }
+
+    if (!modelReady && !modelError) await loadModel();
+    if (!modelReady) {
+      $('#hud').style.zIndex = '30';   // show the error above the splash
+      $('#startBtn').disabled = false;
+      return;
+    }
+
+    if (TEST) {
+      videoEl = testEl;
+      try { await testEl.play(); } catch (e) { console.error('[airoud] test video', e); }
+    } else {
+      const ok = await startCamera();
+      if (!ok) { $('#startBtn').disabled = false; return; }
+    }
+    $('#splash').classList.add('hide');
+    running = true;
+    if (!rafId) loop();
+    if (settings.live) requestWakeLock();
+  };
+
+  $('#startBtn').onclick = start;
+  if (TEST) start();
+
+  document.addEventListener('pointerdown', () => { userGestured = true; }, { once: true });
+
+  $('#camBtn').onclick = async () => {
+    if (TEST) return;
+    if (running && stream) {
+      stopCamera();
+      running = false;
+      videoEl = null;
+      ctx2d.clearRect(0, 0, stageEl.clientWidth, stageEl.clientHeight);
+      $('#camBtn').textContent = 'تشغيل الكاميرا';
+      $('#camBtn').classList.add('off');
+      $('#hint').classList.remove('show');
+    } else {
+      const ok = await startCamera();
+      if (ok) {
+        running = true;
+        if (!rafId) loop();
+        $('#camBtn').textContent = 'إيقاف الكاميرا';
+        $('#camBtn').classList.remove('off');
+      }
+    }
+  };
+
+  $('#liveBtn').onclick = () => setLive(!settings.live);
+  $('#liveSwitch').onclick = () => setLive(!settings.live);
+  $('#exitLive').onclick = () => setLive(false);
+
+  $('#vol').oninput = (e) => {
+    settings.volume = Number(e.target.value) / 100;
+    saveSettings();
+    if (master) master.gain.value = volCurve(settings.volume);
+  };
+
+  window.addEventListener('resize', sizeCanvas);
+  window.addEventListener('orientationchange', () => setTimeout(sizeCanvas, 250));
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && actx && actx.state === 'running') actx.suspend();
+    else if (!document.hidden && actx && actx.state === 'suspended' && running) actx.resume();
+  });
+}
+
+/* test/debug handle */
+window.__airoud = {
+  get state() {
+    return {
+      modelReady,
+      modelError,
+      running,
+      hands: lastHandCount,
+      notesPlayed,
+      lastNote: lastNoteName,
+      note: primaryNote >= 0 ? MAQAMAT[settings.maqam].names[primaryNote] : null,
+      maqam: settings.maqam,
+      audio: actx ? actx.state : null,
+      test: TEST,
+      pinchMin: Math.round(metrics.pinchMin * 1000) / 1000,
+      vyMax: Math.round(metrics.vyMax * 100) / 100,
+    };
+  },
+  pluck: (d) => pluck(d == null ? 0 : d),
+  samples: (degree, count) => {
+    const m = MAQAMAT[settings.maqam];
+    const f = TONIC_D4 * Math.pow(2, m.cents[degree || 0] / 1200);
+    const b = noteBuffer(f);
+    return { freq: f, sr: actx.sampleRate, data: Array.from(b.getChannelData(0).slice(0, count || 8192)) };
+  },
+  setMaqam: (m) => { if (MAQAMAT[m]) { settings.maqam = m; buildSegs(); buildRail(); } },
+};
+
+boot();
+</script>
+</body>
+</html>
