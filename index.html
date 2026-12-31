@@ -85,6 +85,15 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;heigh
   font:11px/1.45 ui-monospace,monospace;color:#9ff0a8;background:rgba(0,0,0,.6);padding:5px 7px;border-radius:8px;
   direction:ltr;white-space:pre}
 body.test #dbg{display:block}
+#fps{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 4px);left:8px;z-index:9;display:none;
+  font:11px/1.3 ui-monospace,monospace;color:rgba(255,235,200,.5);background:rgba(0,0,0,.35);
+  padding:3px 6px;border-radius:7px;direction:ltr}
+body.live #fps,body.test #fps{display:block}
+.switch{width:56px;height:30px;border-radius:18px;background:rgba(255,255,255,.12);position:relative;
+  border:1px solid rgba(255,206,138,.25);transition:background .18s}
+.switch i{position:absolute;top:2px;right:2px;width:24px;height:24px;border-radius:50%;background:#e8dcc8;transition:transform .18s}
+.switch.on{background:rgba(255,206,138,.85)}
+.switch.on i{transform:translateX(-26px);background:#1a1108}
 body.live #top,body.live #panel,body.live #count{display:none}
 body.live #hintline{font-size:16px}
 #exitLive{display:none;position:fixed;top:calc(env(safe-area-inset-top) + 10px);left:10px;z-index:9}
@@ -105,6 +114,7 @@ body.live #exitLive{display:inline-flex}
 </header>
 <button class="ib" id="exitLive" type="button">خروج</button>
 <div id="dbg"></div>
+<div id="fps"></div>
 
 <div id="dock">
   <div id="hintline"></div>
@@ -116,6 +126,7 @@ body.live #exitLive{display:inline-flex}
       <button id="clearBtn" type="button">امسح الكل</button>
     </div>
     <div class="row"><span class="lbl">المقام</span><div class="seg" id="maqamSeg"></div></div>
+    <div class="row"><span class="lbl">وضع سريع</span><div class="switch" id="fastSwitch" role="switch" aria-label="وضع سريع"><i></i></div></div>
     <div class="row"><span class="lbl">الصوت</span><input id="vol" type="range" min="0" max="100" value="80" aria-label="مستوى الصوت"></div>
   </div>
 </div>
@@ -292,7 +303,7 @@ const FINGER_COLORS = ['#ff7aa8','#ffd166','#6ee7b7','#7dd3fc','#c084fc'];
 function fingerOf(i){ if(i===0) return '#f6dcc0'; if(i<5) return FINGER_COLORS[0]; if(i<9) return FINGER_COLORS[1];
   if(i<13) return FINGER_COLORS[2]; if(i<17) return FINGER_COLORS[3]; return FINGER_COLORS[4]; }
 
-let handLandmarker=null, modelReady=false, modelError='';
+let handLandmarker=null, modelReady=false, modelError='', usedDelegate='';
 let videoEl=null, running=false, rafId=0, lastVideoTime=-1, lastHandsAt=0;
 let stream=null, userGestured=false, wakeLock=null;
 let lastDetectMs=0;
@@ -335,8 +346,14 @@ async function loadModel(){
     const fileset = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm');
     const mk = (delegate)=>({ baseOptions:{ modelAssetPath:url, delegate }, runningMode:'VIDEO', numHands:2,
       minHandDetectionConfidence:0.5, minHandPresenceConfidence:0.5, minTrackingConfidence:0.5 });
-    try{ handLandmarker = await HandLandmarker.createFromOptions(fileset, mk('GPU')); }
-    catch(e){ handLandmarker = await HandLandmarker.createFromOptions(fileset, mk('CPU')); }
+    const wantDelegate = (params.get('delegate')||'gpu').toLowerCase();
+    if(wantDelegate==='cpu'){
+      handLandmarker = await HandLandmarker.createFromOptions(fileset, mk('CPU'));
+      usedDelegate='CPU';
+    } else {
+      try{ handLandmarker = await HandLandmarker.createFromOptions(fileset, mk('GPU')); usedDelegate='GPU'; }
+      catch(e){ handLandmarker = await HandLandmarker.createFromOptions(fileset, mk('CPU')); usedDelegate='CPU'; }
+    }
     modelReady=true; console.log('[oud] model ready');
     hud.classList.remove('show'); bar.classList.remove('show');
   }catch(e){
@@ -368,45 +385,52 @@ function newString(a,b){
   return s;
 }
 
+
+/* --- performance-oriented hand state: detection sets a target, every
+       render frame we ease the drawn hand toward it (smooth at 15 fps inference) --- */
 function updateHands(res, now, map){
   const lms=(res&&res.landmarks)||[], handed=(res&&res.handedness)||[];
   metrics.hands=lms.length;
   if(lms.length) lastHandsAt=now;
   const seen=new Set();
-
   for(let i=0;i<lms.length;i++){
     const lm=lms[i];
     const key=(handed[i]&&handed[i][0]&&handed[i][0].categoryName)||('h'+i);
     seen.add(key);
-    const tip={ x:map.x(lm[8].x), y:map.y(lm[8].y) };
     const palm=Math.max(0.02, dist(lm[0],lm[9]));
     const pinch=dist(lm[4],lm[8])/palm;
     metrics.pinchMin=Math.min(metrics.pinchMin,pinch);
-    const mid={ x:(map.x(lm[4].x)+tip.x)/2, y:(map.y(lm[4].y)+tip.y)/2 };
-
     let h=hands.get(key);
-    if(!h){ h={x:tip.x,y:tip.y,px:tip.x,py:tip.y,t:now,pinch,pt:now,pinching:false}; hands.set(key,h); }
-    h.dt=Math.max(0.008,(now-(h.t||now))/1000);
-    h.px=h.x; h.py=h.y; h.x=tip.x; h.y=tip.y;
-    h.pinch=pinch; h.pinching = pinch<0.55;
-    h.pmid=mid;
-    h.t=now;
-    h.lm=lm;
+    if(!h){ h={tlm:lm.map(p=>({x:map.x(p.x),y:map.y(p.y)})), lm:null, pinch, pinching:false, t:now, x:0, y:0, px:0, py:0, dt:0.033}; hands.set(key,h); }
+    h.tlm = lm.map(p=>({x:map.x(p.x), y:map.y(p.y)}));   // target, in screen px
+    h.pinch=pinch; h.pinching=pinch<0.55; h.t=now;
   }
   for(const k of [...hands.keys()]) if(!seen.has(k)) hands.delete(k);
 }
 
+function easeHands(now, dt){
+  const k = 1 - Math.pow(0.001, Math.min(0.1, dt));   // frame-rate independent easing
+  for(const h of hands.values()){
+    if(!h.lm){ h.lm=h.tlm.map(p=>({x:p.x,y:p.y})); }
+    for(let i=0;i<h.tlm.length;i++){
+      h.lm[i].x += (h.tlm[i].x - h.lm[i].x) * Math.min(1, k*1.6);
+      h.lm[i].y += (h.tlm[i].y - h.lm[i].y) * Math.min(1, k*1.6);
+    }
+    const tip=h.lm[8], prev={x:h.x, y:h.y};
+    h.px=prev.x; h.py=prev.y; h.x=tip.x; h.y=tip.y;
+    h.dt=Math.max(0.008,(now-(h.t2||now))/1000); h.t2=now;
+    h.pmid={ x:(h.lm[4].x+tip.x)/2, y:(h.lm[4].y+tip.y)/2 };
+  }
+}
+
 function updateStrings(now){
   const arr=[...hands.values()];
-  // --- draw a new string: both hands pinching, close to each other
   const both = arr.length>=2 && arr[0].pinching && arr[1].pinching;
   if(both && strings.length<MAX_STRINGS && now>lastCommitAt+260){
     const a=arr[0].pmid, b=arr[1].pmid;
     const d=Math.hypot(a.x-b.x,a.y-b.y);
     const maxSpan=Math.min(stageEl.clientWidth, stageEl.clientHeight)*0.92;
-    if(draft || d<maxSpan){
-      draft={ a:{x:a.x,y:a.y}, b:{x:b.x,y:b.y}, seen:now };
-    }
+    if(draft || d<maxSpan){ draft={ a:{x:a.x,y:a.y}, b:{x:b.x,y:b.y}, seen:now }; }
   } else if(draft && now-draft.seen>160){
     const d=Math.hypot(draft.a.x-draft.b.x, draft.a.y-draft.b.y);
     if(d>52 && strings.length<MAX_STRINGS){
@@ -417,26 +441,26 @@ function updateStrings(now){
     draft=null;
   }
 
-  // --- strum: a fingertip crossing a string fast
   for(const h of arr){
-    const speed=Math.hypot(h.x-h.px, h.y-h.py)/Math.max(0.008,h.dt||0.033);   // px per second
+    if(!h.px && !h.py) continue;
+    const speed=Math.hypot(h.x-h.px, h.y-h.py)/Math.max(0.008,h.dt||0.033);
+    if(speed<170) continue;
     for(const s of strings){
       if(now - s.t < 90) continue;
-      if(segCross({x:h.px,y:h.py},{x:h.x,y:h.y}, s.a, s.b) && speed>170){
+      if(segCross({x:h.px,y:h.py},{x:h.x,y:h.y}, s.a, s.b)){
         s.vib=1; s.t=now; s.phase=Math.random()*6.28;
         const pan=((s.a.x+s.b.x)/2/stageEl.clientWidth)*2-1;
         const t0=performance.now();
         pluck(s.note, pan, Math.min(1, speed/900));
         lastLatency=Math.round(performance.now()-t0 + ((actx?actx.baseLatency:0)+(actx&&actx.outputLatency?actx.outputLatency:0))*1000);
-        burst((h.x+h.px)/2,(h.y+h.py)/2, s.hue);
+        if(bursts.length<40) burst((h.x+h.px)/2,(h.y+h.py)/2, s.hue);
       }
     }
   }
 
-  // --- vibration decay
   const dt=1/60;
-  for(const s of strings){ s.vib=Math.max(0, s.vib - dt*2.2); }
-  for(let i=bursts.length-1;i>=0;i--){ const p=bursts[i]; p.t+=dt; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vy+=900*dt; if(p.t>0.6) bursts.splice(i,1); }
+  for(const s of strings){ if(s.vib>0) s.vib=Math.max(0, s.vib - dt*2.2); }
+  for(let i=bursts.length-1;i>=0;i--){ const p=bursts[i]; p.t+=dt; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vy+=900*dt; if(p.t>0.5) bursts.splice(i,1); }
 }
 
 const bursts=[];
@@ -446,26 +470,19 @@ function burst(x,y,hue){ for(let i=0;i<7;i++){ const a=Math.random()*6.28, sp=90
 /* ------------------------------ draw ------------------------------------- */
 function draw(now){
   sizeCanvas();
-  const map=frameMap();
-  const W=map.W, H=map.H;
+  const W=stageEl.clientWidth, H=stageEl.clientHeight;
   g2.clearRect(0,0,W,H);
   g2.lineCap='round'; g2.lineJoin='round';
 
-  // strings
+  // strings: plain strokes, no shadow/gradient work per frame
   for(const s of strings){
     const dx=s.b.x-s.a.x, dy=s.b.y-s.a.y, L=Math.hypot(dx,dy)||1;
     const nx=-dy/L, ny=dx/L;
-    const hue=s.hue;
-    const col=`hsl(${hue} 95% 66%)`;
-    g2.save();
-    g2.shadowColor=`hsl(${hue} 95% 62%)`;
-    g2.shadowBlur=14+s.vib*26;
-    g2.strokeStyle=col;
-    g2.globalAlpha=0.55+s.vib*0.45;
-    g2.lineWidth=2.6+s.vib*1.6;
+    g2.strokeStyle='hsla('+s.hue+',95%,'+(58+s.vib*18)+'%,'+(0.5+s.vib*0.5)+')';
+    g2.lineWidth=2.2+s.vib*1.8;
     g2.beginPath();
-    if(s.vib>0.015){
-      const N=26, amp=s.vib*16*Math.sin(now/90+s.phase);
+    if(s.vib>0.02){
+      const N=12, amp=s.vib*15*Math.sin(now/90+s.phase);
       for(let i=0;i<=N;i++){
         const u=i/N, w=Math.sin(Math.PI*u)*amp*Math.sin(u*Math.PI*3+now/70);
         const x=s.a.x+dx*u+nx*w, y=s.a.y+dy*u+ny*w;
@@ -473,109 +490,124 @@ function draw(now){
       }
     } else { g2.moveTo(s.a.x,s.a.y); g2.lineTo(s.b.x,s.b.y); }
     g2.stroke();
-    g2.restore();
-
-    // note dot at the middle
-    const mx=(s.a.x+s.b.x)/2, my=(s.a.y+s.b.y)/2;
-    g2.save();
-    g2.globalAlpha=0.85; g2.fillStyle=col; g2.shadowColor=col; g2.shadowBlur=12+s.vib*20;
-    g2.beginPath(); g2.arc(mx,my,3.2+s.vib*3,0,6.283); g2.fill();
-    g2.restore();
   }
 
-  // draft string
+  // draft
   if(draft){
-    g2.save();
-    g2.setLineDash([9,7]);
-    g2.strokeStyle='rgba(255,235,200,.9)';
-    g2.lineWidth=2.4; g2.shadowColor='#ffe6bd'; g2.shadowBlur=16;
+    g2.setLineDash([9,7]); g2.strokeStyle='rgba(255,235,200,.92)'; g2.lineWidth=2.2;
     g2.beginPath(); g2.moveTo(draft.a.x,draft.a.y); g2.lineTo(draft.b.x,draft.b.y); g2.stroke();
-    g2.restore();
-    for(const p of [draft.a,draft.b]){
-      g2.save(); g2.fillStyle='rgba(255,235,200,.95)'; g2.shadowColor='#ffe6bd'; g2.shadowBlur=18;
-      g2.beginPath(); g2.arc(p.x,p.y,6,0,6.283); g2.fill(); g2.restore();
-    }
+    g2.setLineDash([]);
+    g2.fillStyle='rgba(255,235,200,.95)';
+    g2.beginPath(); g2.arc(draft.a.x,draft.a.y,5,0,6.283); g2.fill();
+    g2.beginPath(); g2.arc(draft.b.x,draft.b.y,5,0,6.283); g2.fill();
   }
 
-  // hands: thick colored joints + finger lines
+  // hands: solid colored bones + dots (no blur)
   for(const h of hands.values()){
     const lm=h.lm; if(!lm) continue;
-    g2.save();
-    g2.globalAlpha=0.95;
     for(const [a,b] of CONN){
-      const col = a<=4 && b<=4 ? FINGER_COLORS[0] : (a>=5&&b<=8?FINGER_COLORS[1]: a>=9&&b<=12?FINGER_COLORS[2]: a>=13&&b<=16?FINGER_COLORS[3]: a>=17?FINGER_COLORS[4]:'#f6dcc0');
-      g2.strokeStyle=col; g2.shadowColor=col; g2.shadowBlur=10; g2.lineWidth=4.2;
-      g2.beginPath(); g2.moveTo(map.x(lm[a].x),map.y(lm[a].y)); g2.lineTo(map.x(lm[b].x),map.y(lm[b].y)); g2.stroke();
+      const col = a<=4&&b<=4 ? FINGER_COLORS[0] : (a>=5&&b<=8?FINGER_COLORS[1]: a>=9&&b<=12?FINGER_COLORS[2]: a>=13&&b<=16?FINGER_COLORS[3]: a>=17?FINGER_COLORS[4]:'#f6dcc0');
+      g2.strokeStyle=col; g2.lineWidth=3.6;
+      g2.beginPath(); g2.moveTo(lm[a].x,lm[a].y); g2.lineTo(lm[b].x,lm[b].y); g2.stroke();
     }
     for(let i=0;i<lm.length;i++){
-      const col=fingerOf(i);
-      const X=map.x(lm[i].x), Y=map.y(lm[i].y);
-      const r=(i%4===0)?5.6:3.6;
-      g2.fillStyle=col; g2.shadowColor=col; g2.shadowBlur=i%4===0?16:8;
-      g2.beginPath(); g2.arc(X,Y,r,0,6.283); g2.fill();
-      if(i%4===0){ g2.globalAlpha=0.28; g2.beginPath(); g2.arc(X,Y,r*2.4,0,6.283); g2.fill(); g2.globalAlpha=0.95; }
+      const big=(i%4===0);
+      g2.fillStyle=fingerOf(i);
+      g2.beginPath(); g2.arc(lm[i].x, lm[i].y, big?5:3.2, 0, 6.283); g2.fill();
     }
-    g2.restore();
   }
 
-  // pluck particles
+  // pluck sparks (max 40, plain dots)
   for(const p of bursts){
-    g2.save(); g2.globalAlpha=Math.max(0,1-p.t/0.6);
-    g2.fillStyle=`hsl(${p.hue} 95% 70%)`; g2.shadowColor=`hsl(${p.hue} 95% 65%)`; g2.shadowBlur=12;
-    g2.beginPath(); g2.arc(p.x,p.y,2.6,0,6.283); g2.fill(); g2.restore();
+    g2.fillStyle='hsla('+p.hue+',95%,70%,'+(1-p.t/0.5).toFixed(2)+')';
+    g2.beginPath(); g2.arc(p.x,p.y,2.4,0,6.283); g2.fill();
   }
 
-  // hud text on canvas: string count
-  $('#count').textContent = strings.length ? 'الأوتار: '+strings.length+' من '+MAX_STRINGS : '';
+  // text: only when it changes
+  const cText = strings.length ? 'الأوتار: '+strings.length+' من '+MAX_STRINGS : '';
+  if(cText!==lastCountText){ $('#count').textContent=cText; lastCountText=cText; }
   const hint=$('#hintline');
-  if(!running) hint.classList.remove('show');
-  else if(!strings.length && !draft) { hint.textContent='اقرص بإيديك الاتنين وقرّبهم من بعض وشد → يترسم وتر'; hint.classList.add('show'); }
-  else if(draft) { hint.textContent='كمّل شد… وسيب الإصبع'; hint.classList.add('show'); }
-  else if(strings.length && !hands.size) { hint.textContent='حرّك إيدك على الوتر بسرعة'; hint.classList.add('show'); }
-  else hint.classList.remove('show');
+  let ht='';
+  if(running){
+    if(!strings.length && !draft) ht='اقرص بإيديك الاتنين وقرّبهم من بعض وشد → يترسم وتر';
+    else if(draft) ht='كمّل شد… وسيب الإصبع';
+    else if(strings.length && !hands.size) ht='حرّك إيدك على الوتر بسرعة';
+  }
+  if(ht!==lastHint){ hint.textContent=ht; hint.classList.toggle('show', !!ht); lastHint=ht; }
+  if(fpsShown!==fps){ $('#fps').textContent=fps+' fps · '+Math.round(lastDetectMs)+'ms'; fpsShown=fps; }
 
   if(TEST){
     $('#dbg').textContent='hands:'+metrics.hands+'  strings:'+strings.length+'\n'+
       'notes:'+notesPlayed+'  last:'+(lastNoteName||'-')+'\n'+
-      'detect:'+lastDetectMs.toFixed(1)+'ms  lat:'+lastLatency+'ms\n'+
+      'fps:'+fps+'  detect:'+lastDetectMs.toFixed(0)+'ms  lat:'+lastLatency+'ms\n'+
+      'input:'+workW+'x'+workH+'  every:'+(fastMode?3:2)+'  fast:'+fastMode+'\n'+
       'pinchMin:'+metrics.pinchMin.toFixed(2)+'  audio:'+(actx?actx.state:'-');
   }
 }
+let lastCountText='', lastHint='', fpsShown=-1;
 
 /* ------------------------------ loop ------------------------------------- */
 const work=document.createElement('canvas');
-const wctx=work.getContext('2d',{willReadFrequently:false});
-let workW=0, workH=0;
-
+const wctx=work.getContext('2d');
+let workW=0, workH=0, inputMax=320;
 function prepFrame(v){
   const vw=v.videoWidth||640, vh=v.videoHeight||480;
-  const s=Math.min(1, 640/Math.max(vw,vh));
+  const s=Math.min(1, inputMax/Math.max(vw,vh));
   const w=Math.max(2,Math.round(vw*s)), h=Math.max(2,Math.round(vh*s));
   if(workW!==w||workH!==h){ work.width=w; work.height=h; workW=w; workH=h; }
   wctx.drawImage(v,0,0,w,h);
   return work;
 }
 
-let lastFrameAt=0;
+let lastVideoTime=-1, detectTick=0, fps=0, frames=0, lastFpsT=performance.now(), slowSecs=0, lastFrameAt=0;
+let fastMode=false;
+
+function detectTickFn(){
+  if(!running || !videoEl || !handLandmarker) return;
+  const now=performance.now();
+  const every = fastMode?3:2;
+  if(detectTick++ % every !== 0) return;
+  const t0=performance.now();
+  try{
+    const res=handLandmarker.detectForVideo(prepFrame(videoEl), now);
+    updateHands(res, now, frameMap());
+  }catch(e){ /* keep going */ }
+  lastDetectMs=performance.now()-t0;
+}
+
+/* camera frames drive inference; rAF drives drawing */
+function onVideoFrame(){
+  if(!running){ return; }
+  detectTickFn();
+  if(videoEl && videoEl.requestVideoFrameCallback) videoEl.requestVideoFrameCallback(onVideoFrame);
+}
+
 function loop(){
   rafId=requestAnimationFrame(loop);
-  const v=videoEl;
-  if(!v || v.readyState<2) return;
   const now=performance.now();
-  if(v.currentTime===lastVideoTime) { draw(now); return; }
-  lastVideoTime=v.currentTime;
-  lastFrameAt=now;
-  if(!handLandmarker) return;
-
-  const t0=performance.now();
-  let res=null;
-  try{ res=handLandmarker.detectForVideo(prepFrame(v), now); }catch(e){ console.error('[oud] detect', e); }
-  lastDetectMs=performance.now()-t0;
-
-  const map=frameMap();
-  updateHands(res, now, map);
+  const dt=Math.min(0.1,(now-(lastFrameAt||now))/1000); lastFrameAt=now;
+  frames++;
+  if(now-lastFpsT>1000){
+    fps=Math.round(frames*1000/(now-lastFpsT)); frames=0; lastFpsT=now;
+    if(running){
+      if(fps<22){ slowSecs++; } else slowSecs=0;
+      if(slowSecs>=3 && !fastMode){ setFast(true,true); }
+    }
+  }
+  if(!videoEl) return;
+  if(!videoEl.requestVideoFrameCallback && videoEl.currentTime!==lastVideoTime){
+    lastVideoTime=videoEl.currentTime;
+    detectTickFn();
+  }
+  easeHands(now, dt);
   updateStrings(now);
   draw(now);
+}
+
+function setFast(on, auto){
+  fastMode=!!on; inputMax=fastMode?256:320;
+  const sw=$('#fastSwitch'); if(sw) sw.classList.toggle('on', fastMode);
+  if(auto) flash('وضع سريع: الجودة أقل مقابل سلاسة أكتر');
 }
 
 /* ------------------------------ camera ----------------------------------- */
@@ -588,7 +620,7 @@ async function startCamera(){
   showHud('<b>بنفتح الكاميرا…</b><br>وافق على السماح لما المتصفح يسألك');
   try{
     stream=await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'user',
-      width:{ideal:1280}, height:{ideal:720}, frameRate:{ideal:30,max:30} }, audio:false });
+      width:{ideal:640}, height:{ideal:480}, frameRate:{ideal:24,max:30} }, audio:false });
   }catch(e){
     const n=e&&e.name?e.name:'';
     let m='<b>الكاميرا مقفولة</b><br>';
@@ -641,6 +673,7 @@ async function boot(){
     $('#splash').classList.add('hide');
     running=true;
     if(!rafId) loop();
+    if(videoEl && videoEl.requestVideoFrameCallback) videoEl.requestVideoFrameCallback(onVideoFrame);
   };
   $('#startBtn').onclick=start;
   if(TEST) start();
@@ -655,6 +688,7 @@ async function boot(){
   };
   $('#undoBtn').onclick=()=>{ strings.pop(); flash('مسحت وتر'); };
   $('#clearBtn').onclick=()=>{ strings=[]; flash('مسحت كل الأوتار'); };
+  $('#fastSwitch').onclick=()=>setFast(!fastMode,false);
   $('#liveBtn').onclick=()=>setLive(!settings.live);
   $('#exitLive').onclick=()=>setLive(false);
   $('#vol').oninput=(e)=>{ settings.volume=Number(e.target.value)/100; save(); if(master) master.gain.value=volCurve(settings.volume); };
@@ -664,9 +698,11 @@ async function boot(){
 
 window.__oud={
   get state(){ return { modelReady, modelError, running, hands:metrics.hands, strings:strings.length,
+    fps, detectMs:+lastDetectMs.toFixed(1), input:workW+'x'+workH, fast:fastMode, delegate:usedDelegate,
     draft:!!draft, notesPlayed, lastNote:lastNoteName, detectMs:+lastDetectMs.toFixed(1), latencyMs:lastLatency,
     audio:actx?actx.state:null, test:TEST }; },
   pluck:(d)=>pluck(d||0),
+  setFast:(v)=>setFast(v,false),
   addString:(ax,ay,bx,by)=>{ const s=newString({x:ax,y:ay},{x:bx,y:by}); return strings.length; },
   clear:()=>{ strings=[]; },
   feed:(res)=>{ const now=performance.now(); updateHands(res, now, frameMap()); updateStrings(now); },
