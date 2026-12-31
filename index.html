@@ -559,7 +559,7 @@ function prepFrame(v){
   return work;
 }
 
-let lastVideoTime=-1, detectTick=0, fps=0, frames=0, lastFpsT=performance.now(), slowSecs=0, lastFrameAt=0;
+let detectTick=0, fps=0, frames=0, lastFpsT=performance.now(), slowSecs=0, lastFrameAt=0;
 let fastMode=false;
 
 function detectTickFn(){
